@@ -35,7 +35,7 @@ from pathlib import Path
 from bench.client import ChatClient
 from bench.score import (
     aime_correct,
-    extract_aime_answer,
+    extract_aime_answer_with_source,
     extract_gpqa_letter,
     extract_last_boxed,
     gpqa_correct,
@@ -248,22 +248,31 @@ def full_text(reasoning: str, text: str) -> str:
     return reasoning or text
 
 
-def score_sample(problem: Problem, text: str, extra: dict) -> tuple[bool, str | None]:
+def score_sample(
+    problem: Problem, text: str, extra: dict
+) -> tuple[bool, str | None, str | None]:
+    """Return ``(correct, pred, extract_source)``.
+
+    ``extract_source`` is ``boxed`` / ``last_int`` for math benches, ``letter``
+    for GPQA, ``lcb`` for LiveCodeBench, or None when nothing was extracted.
+    """
     if problem.bench == "aime2026":
-        pred = extract_aime_answer(text)
-        return aime_correct(pred, problem.gold), pred
+        pred, source = extract_aime_answer_with_source(text)
+        return aime_correct(pred, problem.gold), pred, source
     if problem.bench == "hmmt2026":
-        pred = extract_last_boxed(text) or extract_aime_answer(text)
-        return math_correct(pred, problem.gold), pred
+        boxed = extract_last_boxed(text)
+        if boxed is not None:
+            return math_correct(boxed, problem.gold), boxed, "boxed"
+        pred, source = extract_aime_answer_with_source(text)
+        return math_correct(pred, problem.gold), pred, source
     if problem.bench == "gpqa":
         pred = extract_gpqa_letter(text)
-        return gpqa_correct(pred, extra["gold_letter"]), pred
+        return gpqa_correct(pred, extra["gold_letter"]), pred, "letter" if pred else None
     if problem.bench == "lcbv6":
         from bench.lcb import grade_lcb_code
 
-        pred = text
         ok = grade_lcb_code(text, problem.extra["lcb"])
-        return ok, "pass" if ok else "fail"
+        return ok, "pass" if ok else "fail", "lcb"
     raise ValueError(problem.bench)
 
 
@@ -292,13 +301,104 @@ def _summarize(records: list[dict]) -> dict:
     by_problem: dict[str, list[bool]] = {}
     for rec in records:
         by_problem.setdefault(rec["problem_id"], []).append(bool(rec.get("correct")))
+
+    finish_reasons: dict[str, int] = {}
+    extract_sources: dict[str, int] = {}
+    n_new_vals: list[int] = []
+    concurrencies: set[int] = set()
+    max_tokens_seen: set[int] = set()
+    for rec in records:
+        fr = rec.get("finish_reason")
+        finish_reasons[str(fr)] = finish_reasons.get(str(fr), 0) + 1
+        src = rec.get("extract_source")
+        if src is not None:
+            extract_sources[str(src)] = extract_sources.get(str(src), 0) + 1
+        if rec.get("n_new") is not None:
+            try:
+                n_new_vals.append(int(rec["n_new"]))
+            except (TypeError, ValueError):
+                pass
+        if rec.get("concurrency") is not None:
+            try:
+                concurrencies.add(int(rec["concurrency"]))
+            except (TypeError, ValueError):
+                pass
+        if rec.get("max_tokens") is not None:
+            try:
+                max_tokens_seen.add(int(rec["max_tokens"]))
+            except (TypeError, ValueError):
+                pass
+
+    n_truncated = finish_reasons.get("length", 0)
+    n_boxed = extract_sources.get("boxed", 0)
+    n_last_int = extract_sources.get("last_int", 0)
+    n_new_sorted = sorted(n_new_vals)
+    mean_n_new = (sum(n_new_vals) / len(n_new_vals)) if n_new_vals else 0.0
+    p50_n_new = _percentile(n_new_sorted, 50)
+    p90_n_new = _percentile(n_new_sorted, 90)
+    max_n_new = n_new_sorted[-1] if n_new_sorted else 0
+
+    mixed_protocol = len(concurrencies) > 1 or len(max_tokens_seen) > 1
+    warnings: list[str] = []
+    if n and n_truncated / n >= 0.05:
+        warnings.append(
+            f"{n_truncated}/{n} samples finished with finish_reason=length "
+            "(generation hit a max-token / max-len cap; AIME scores collapse "
+            "when CoT is cut off before \\boxed{})"
+        )
+    if n and n_last_int and n_last_int / n >= 0.2:
+        warnings.append(
+            f"{n_last_int}/{n} answers came from last-integer fallback "
+            "(no \\boxed{}); common when traces truncate mid-reasoning"
+        )
+    if mixed_protocol:
+        warnings.append(
+            "results.jsonl mixes multiple concurrency/max_tokens settings; "
+            f"concurrency={sorted(concurrencies) or 'unknown'}, "
+            f"max_tokens={sorted(max_tokens_seen) or 'unknown'}"
+        )
+    if n_new_vals and max_n_new > 0 and max_n_new < 4096 and n_truncated:
+        warnings.append(
+            f"max completion_tokens observed is only {max_n_new}; "
+            "MathArena protocol expects up to max_tokens=64000 — check the "
+            "server --max-len / KV budget, especially at high concurrency"
+        )
+
     return {
         "n_samples": n,
         "n_problems": len(by_problem),
         "n_correct": n_ok,
         "accuracy": acc,
         "pass1": acc,
+        "integrity": {
+            "finish_reasons": finish_reasons,
+            "n_truncated": n_truncated,
+            "truncation_rate": (100.0 * n_truncated / n) if n else 0.0,
+            "extract_sources": extract_sources,
+            "n_boxed": n_boxed,
+            "n_last_int": n_last_int,
+            "mean_n_new": mean_n_new,
+            "p50_n_new": p50_n_new,
+            "p90_n_new": p90_n_new,
+            "max_n_new": max_n_new,
+            "concurrencies": sorted(concurrencies),
+            "max_tokens_seen": sorted(max_tokens_seen),
+            "mixed_protocol": mixed_protocol,
+            "warnings": warnings,
+        },
     }
+
+
+def _percentile(sorted_vals: list[int], pct: float) -> float:
+    if not sorted_vals:
+        return 0.0
+    if len(sorted_vals) == 1:
+        return float(sorted_vals[0])
+    k = (len(sorted_vals) - 1) * (pct / 100.0)
+    lo = int(k)
+    hi = min(lo + 1, len(sorted_vals) - 1)
+    frac = k - lo
+    return sorted_vals[lo] * (1.0 - frac) + sorted_vals[hi] * frac
 
 
 def _eval_one_sample(
@@ -313,6 +413,7 @@ def _eval_one_sample(
     temperature: float,
     top_p: float,
     top_k: int,
+    concurrency: int,
     client: ChatClient | None,
     generate_one: Callable | None,
 ) -> dict:
@@ -345,7 +446,7 @@ def _eval_one_sample(
     elapsed = time.perf_counter() - t0
     decode_tok_s = (n_new / elapsed) if elapsed > 0 and n_new else 0.0
     blob = full_text(reasoning, text)
-    correct, pred = score_sample(problem, blob, extra)
+    correct, pred, extract_source = score_sample(problem, blob, extra)
     return {
         "bench": problem.bench,
         "problem_id": problem.problem_id,
@@ -358,6 +459,9 @@ def _eval_one_sample(
         "elapsed_s": elapsed,
         "seed": sample_seed,
         "finish_reason": finish_reason,
+        "extract_source": extract_source,
+        "max_tokens": max_tokens,
+        "concurrency": int(concurrency),
         "text": text,
         "reasoning": reasoning,
         "model": model,
@@ -440,6 +544,7 @@ def run_eval(
                 temperature=temperature,
                 top_p=top_p,
                 top_k=top_k,
+                concurrency=workers,
                 client=client,
                 generate_one=generate_one,
             )
@@ -521,6 +626,19 @@ def run_eval(
             f"{ref_s}",
             flush=True,
         )
+        integrity = summary.get("integrity") or {}
+        if integrity.get("n_truncated") or integrity.get("n_last_int"):
+            print(
+                f"{bench} integrity: trunc={integrity.get('n_truncated', 0)} "
+                f"boxed={integrity.get('n_boxed', 0)} "
+                f"last_int={integrity.get('n_last_int', 0)} "
+                f"mean_n_new={integrity.get('mean_n_new', 0):.0f} "
+                f"p90_n_new={integrity.get('p90_n_new', 0):.0f} "
+                f"max_n_new={integrity.get('max_n_new', 0)}",
+                flush=True,
+            )
+        for warning in integrity.get("warnings") or []:
+            print(f"{bench} WARNING: {warning}", flush=True)
 
     scores = [summaries[b]["accuracy"] for b in benches if b in summaries]
     overall = {
