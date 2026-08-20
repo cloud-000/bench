@@ -20,6 +20,7 @@ from bench.eval import (
     DEEPGROVE_SCORES,
     LOADERS,
     Problem,
+    _summarize,
     parse_benches,
     run_eval,
 )
@@ -27,6 +28,7 @@ from bench.lcb import grade_payload
 from bench.score import (
     aime_correct,
     extract_aime_answer,
+    extract_aime_answer_with_source,
     extract_gpqa_letter,
     extract_last_boxed,
     extract_python,
@@ -61,6 +63,62 @@ def test_aime_int_and_leading_zeros():
     assert aime_correct(pred, 90)
     assert aime_correct(extract_aime_answer("the answer is 12"), 12)
     assert not aime_correct(extract_aime_answer(r"\boxed{7}"), 8)
+    assert extract_aime_answer_with_source(blob) == ("090", "boxed")
+    assert extract_aime_answer_with_source("the answer is 12") == ("12", "last_int")
+    assert extract_aime_answer_with_source("no number") == (None, None)
+
+
+def test_summarize_flags_truncation_and_mixed_protocol():
+    records = [
+        {
+            "problem_id": "1",
+            "correct": False,
+            "finish_reason": "length",
+            "extract_source": "last_int",
+            "n_new": 800,
+            "concurrency": 32,
+            "max_tokens": 64000,
+        },
+        {
+            "problem_id": "1",
+            "correct": True,
+            "finish_reason": "stop",
+            "extract_source": "boxed",
+            "n_new": 1200,
+            "concurrency": 1,
+            "max_tokens": 64000,
+        },
+        {
+            "problem_id": "2",
+            "correct": False,
+            "finish_reason": "length",
+            "extract_source": "last_int",
+            "n_new": 900,
+            "concurrency": 32,
+            "max_tokens": 64000,
+        },
+        {
+            "problem_id": "2",
+            "correct": False,
+            "finish_reason": "length",
+            "extract_source": "last_int",
+            "n_new": 850,
+            "concurrency": 32,
+            "max_tokens": 64000,
+        },
+    ]
+    summary = _summarize(records)
+    assert summary["n_correct"] == 1
+    integrity = summary["integrity"]
+    assert integrity["n_truncated"] == 3
+    assert integrity["n_last_int"] == 3
+    assert integrity["n_boxed"] == 1
+    assert integrity["mixed_protocol"] is True
+    assert integrity["concurrencies"] == [1, 32]
+    assert any("finish_reason=length" in w for w in integrity["warnings"])
+    assert any("last-integer" in w for w in integrity["warnings"])
+    assert any("mixes multiple concurrency" in w for w in integrity["warnings"])
+    assert any("max completion_tokens" in w for w in integrity["warnings"])
 
 
 def test_math_fraction_equivalence():
@@ -204,6 +262,13 @@ def test_run_eval_resume(tmp_path: Path, monkeypatch):
     assert calls["n"] == 2
     summary = (tmp_path / "aime2026" / "summary.json").read_text()
     assert '"n_correct": 2' in summary
+    summary_obj = json.loads(summary)
+    assert summary_obj["integrity"]["n_boxed"] == 2
+    assert summary_obj["integrity"]["n_truncated"] == 0
+    rec = json.loads((tmp_path / "aime2026" / "results.jsonl").read_text().splitlines()[0])
+    assert rec["extract_source"] == "boxed"
+    assert rec["concurrency"] == 1
+    assert rec["max_tokens"] == 32
     run_eval(
         "unused",
         ["aime2026"],

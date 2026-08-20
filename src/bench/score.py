@@ -88,11 +88,20 @@ def normalize_math(s: str) -> str:
 
 
 def extract_aime_answer(text: str) -> str | None:
+    """MathArena AIME path: last ``\\boxed``, else last integer (strict_parsing=false)."""
+    pred, _source = extract_aime_answer_with_source(text)
+    return pred
+
+
+def extract_aime_answer_with_source(text: str) -> tuple[str | None, str | None]:
+    """Return ``(pred, source)`` where source is ``boxed``, ``last_int``, or None."""
     boxed = extract_last_boxed(text)
     if boxed is not None:
-        return boxed
+        return boxed, "boxed"
     ints = _INT.findall(text.replace(",", ""))
-    return ints[-1] if ints else None
+    if ints:
+        return ints[-1], "last_int"
+    return None, None
 
 
 def aime_correct(pred: str | None, gold) -> bool:
