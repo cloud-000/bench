@@ -49,8 +49,12 @@ def main(argv: list[str] | None = None) -> int:
     eval_p.add_argument(
         "--bench",
         default="all",
-        help=f"Comma-separated: {','.join(ALL_BENCHES)} or all "
-        "(default all)",
+        help=f"Comma-separated: {','.join(ALL_BENCHES)} or all (default all)",
+    )
+    eval_p.add_argument(
+        "--baseline",
+        default=None,
+        help="Compare results against a baseline (preset name like 'deepgrove' or path to summary.json)",
     )
     eval_p.add_argument(
         "--output",
@@ -154,6 +158,7 @@ def main(argv: list[str] | None = None) -> int:
             limit=args.limit,
             timeout=args.timeout,
             concurrency=args.concurrency,
+            baseline=args.baseline,
         )
         return 0
     parser.error("unknown command")

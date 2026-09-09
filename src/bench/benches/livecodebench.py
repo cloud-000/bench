@@ -8,7 +8,6 @@ from bench.benches.base import Bench, Problem, Score
 class LiveCodeBench(Bench):
     name = "lcbv6"
     aliases = ("lcb", "livecodebench")
-    reference_score = 75.1
 
     def load(self, limit: int | None = None) -> list[Problem]:
         from bench.lcb import LCB_SYSTEM, lcb_user_prompt, load_lcb_v6

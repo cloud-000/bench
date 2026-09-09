@@ -28,7 +28,6 @@ def _load_hf_rows(repo: str, split: str = "train"):
 class AIMEBench(Bench):
     name = "aime2026"
     aliases = ("aime",)
-    reference_score = 87.5
 
     def load(self, limit: int | None = None) -> list[Problem]:
         problems = []
@@ -53,7 +52,6 @@ class AIMEBench(Bench):
 class HMMTBench(Bench):
     name = "hmmt2026"
     aliases = ("hmmt",)
-    reference_score = 78.8
 
     def load(self, limit: int | None = None) -> list[Problem]:
         problems = []

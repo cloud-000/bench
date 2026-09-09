@@ -43,7 +43,6 @@ class Bench(ABC):
 
     name: str
     aliases: tuple[str, ...] = ()
-    reference_score: float | None = None
 
     @abstractmethod
     def load(self, limit: int | None = None) -> Iterable[Problem]:

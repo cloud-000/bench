@@ -26,11 +26,55 @@ DEFAULT_TOP_P = 0.95
 DEFAULT_TOP_K = 20
 DEFAULT_CONCURRENCY = 1
 
-DEEPGROVE_BENCHES = ("aime2026", "hmmt2026", "gpqa", "lcbv6")
-DEEPGROVE_SCORES = {
-    name: get_bench(name).reference_score for name in DEEPGROVE_BENCHES
+BUILTIN_BASELINES: dict[str, dict[str, float]] = {
+    "deepgrove": {
+        "aime2026": 87.5,
+        "hmmt2026": 78.8,
+        "gpqa": 73.5,
+        "lcbv6": 75.1,
+    }
 }
+DEEPGROVE_SCORES = dict(BUILTIN_BASELINES["deepgrove"])
 ALL_BENCHES = bench_names()
+
+
+def load_baseline(target: str | Path | dict | None) -> dict[str, float] | None:
+    """Load a mapping of benchmark name to baseline accuracy percentage.
+
+    Target can be:
+    - None (no baseline comparison)
+    - A preset name (e.g. 'deepgrove')
+    - A dictionary of {bench_name: score} or a summary dict with a 'benches' key
+    - A path to a summary.json file or a directory containing summary.json
+    """
+    if target is None:
+        return None
+    if isinstance(target, dict):
+        if "benches" in target and isinstance(target["benches"], dict):
+            benches = {}
+            for k, v in target["benches"].items():
+                if isinstance(v, dict) and "accuracy" in v:
+                    benches[str(k)] = float(v["accuracy"])
+                elif isinstance(v, (int, float)):
+                    benches[str(k)] = float(v)
+            return benches
+        return {
+            str(k): float(v) for k, v in target.items() if isinstance(v, (int, float))
+        }
+
+    target_str = str(target).strip()
+    if target_str.lower() in BUILTIN_BASELINES:
+        return dict(BUILTIN_BASELINES[target_str.lower()])
+
+    path = Path(target_str).expanduser()
+    if path.is_dir() and (path / "summary.json").exists():
+        path = path / "summary.json"
+    if path.is_file():
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return load_baseline(data)
+
+    raise ValueError(f"unknown baseline preset or file not found: {target}")
+
 
 # Compatibility hook for existing callers that replace loaders in tests. The
 # entries are generated from the registry and contain no benchmark logic.
@@ -198,12 +242,14 @@ def run_eval(
     limit: int | None = None,
     timeout: float | None = None,
     concurrency: int = DEFAULT_CONCURRENCY,
+    baseline: str | Path | dict | None = None,
     client: ChatClient | None = None,
     generate_one: Callable | None = None,
 ) -> dict:
     """Run one or more registered benchmarks with a sliding request window."""
 
     names = list(benches)
+    baseline_scores = load_baseline(baseline)
     output_root = Path(output_dir).expanduser()
     output_root.mkdir(parents=True, exist_ok=True)
     workers = max(1, int(concurrency))
@@ -232,7 +278,13 @@ def run_eval(
                     else int(seed) + problem_index * n_samples + sample_index
                 )
                 jobs.append(
-                    (problem, prepared.prompt, prepared.extra, sample_index, sample_seed)
+                    (
+                        problem,
+                        prepared.prompt,
+                        prepared.extra,
+                        sample_index,
+                        sample_seed,
+                    )
                 )
         print(
             f"{canonical_name}: {len(problems)} problems x {n_samples} samples "
@@ -270,9 +322,7 @@ def run_eval(
             fill()
             try:
                 while in_flight:
-                    finished, in_flight = wait(
-                        in_flight, return_when=FIRST_COMPLETED
-                    )
+                    finished, in_flight = wait(in_flight, return_when=FIRST_COMPLETED)
                     records, error = [], None
                     for future in finished:
                         try:
@@ -300,14 +350,24 @@ def run_eval(
                 pending.clear()
                 for future in in_flight:
                     future.cancel()
-                print(f"{canonical_name}: aborting remaining samples: {exc}", flush=True)
+                print(
+                    f"{canonical_name}: aborting remaining samples: {exc}", flush=True
+                )
                 raise
 
         records = _read_records(jsonl)
         summary = _summarize(records)
         summary.update(benchmark.summarize(records))
         summary["bench"] = canonical_name
-        summary["deepgrove"] = benchmark.reference_score
+        if baseline_scores is not None and canonical_name in baseline_scores:
+            base_score = baseline_scores[canonical_name]
+            summary["baseline"] = base_score
+            summary["baseline_diff"] = summary["accuracy"] - base_score
+            baseline_text = (
+                f"  (baseline {base_score:.1f}%, diff {summary['baseline_diff']:+.1f}%)"
+            )
+        else:
+            baseline_text = ""
         summary["protocol"] = {
             "model": model,
             "base_url": client.base_url if client is not None else base_url,
@@ -323,31 +383,37 @@ def run_eval(
             json.dumps(summary, indent=2) + "\n", encoding="utf-8"
         )
         summaries[canonical_name] = summary
-        reference = summary["deepgrove"]
-        reference_text = (
-            f"  DeepGrove {reference:.1f}%" if reference is not None else ""
-        )
         print(
             f"{canonical_name}: {summary['accuracy']:.1f}% "
-            f"({summary['n_correct']}/{summary['n_samples']}){reference_text}",
+            f"({summary['n_correct']}/{summary['n_samples']}){baseline_text}",
             flush=True,
         )
 
     scores = [summary["accuracy"] for summary in summaries.values()]
-    deepgrove_mean = sum(float(DEEPGROVE_SCORES[name]) for name in DEEPGROVE_BENCHES) / len(DEEPGROVE_BENCHES)
     overall = {
         "model": model,
         "base_url": client.base_url if client is not None else base_url,
         "benches": summaries,
         "mean": sum(scores) / len(scores) if scores else 0.0,
-        "deepgrove_mean": deepgrove_mean,
     }
+    baseline_summary_text = ""
+    if baseline_scores is not None:
+        matching_scores = [
+            baseline_scores[name] for name in summaries if name in baseline_scores
+        ]
+        if matching_scores:
+            base_mean = sum(matching_scores) / len(matching_scores)
+            overall["baseline_mean"] = base_mean
+            overall["baseline_diff"] = overall["mean"] - base_mean
+            overall["baseline"] = str(baseline)
+            baseline_summary_text = (
+                f" (baseline {base_mean:.1f}%, diff {overall['baseline_diff']:+.1f}%)"
+            )
     (output_root / "summary.json").write_text(
         json.dumps(overall, indent=2) + "\n", encoding="utf-8"
     )
     print(
-        f"Mean over {len(names)} bench(es): {overall['mean']:.1f}% "
-        f"(DeepGrove {deepgrove_mean:.1f}%)",
+        f"Mean over {len(names)} bench(es): {overall['mean']:.1f}%{baseline_summary_text}",
         flush=True,
     )
     return overall

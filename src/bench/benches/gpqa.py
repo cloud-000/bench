@@ -24,7 +24,6 @@ GPQA_TEMPLATE = (
 class GPQABench(Bench):
     name = "gpqa"
     aliases = ("gpqa-d", "gpqa_diamond")
-    reference_score = 73.5
 
     def _csv_text(self) -> str:
         with urllib.request.urlopen(GPQA_CSV_URL, timeout=60) as response:

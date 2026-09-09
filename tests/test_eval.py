@@ -20,6 +20,7 @@ from bench.eval import (
     DEEPGROVE_SCORES,
     LOADERS,
     Problem,
+    load_baseline,
     parse_benches,
     run_eval,
 )
@@ -570,3 +571,77 @@ def test_run_eval_stops_pool_on_http_500(tmp_path: Path, monkeypatch):
         server.server_close()
     assert 1 <= state["n"] <= 4
 
+
+def test_load_baseline(tmp_path: Path):
+    assert load_baseline(None) is None
+    deepgrove = load_baseline("deepgrove")
+    assert deepgrove == {
+        "aime2026": 87.5,
+        "hmmt2026": 78.8,
+        "gpqa": 73.5,
+        "lcbv6": 75.1,
+    }
+    assert load_baseline({"aime2026": 90.0}) == {"aime2026": 90.0}
+
+    # Summary dictionary with nested accuracy
+    summary = {
+        "mean": 80.0,
+        "benches": {
+            "aime2026": {"accuracy": 85.0},
+            "gpqa": 70.0,
+        },
+    }
+    assert load_baseline(summary) == {"aime2026": 85.0, "gpqa": 70.0}
+
+    # From file
+    json_path = tmp_path / "summary.json"
+    json_path.write_text(json.dumps(summary), encoding="utf-8")
+    assert load_baseline(json_path) == {"aime2026": 85.0, "gpqa": 70.0}
+
+    # From directory containing summary.json
+    assert load_baseline(tmp_path) == {"aime2026": 85.0, "gpqa": 70.0}
+
+    with pytest.raises(ValueError, match="unknown baseline"):
+        load_baseline("nonexistent-baseline")
+
+
+def test_run_eval_with_and_without_baseline(tmp_path: Path, monkeypatch):
+    problems = [
+        Problem(bench="aime2026", problem_id="1", prompt="q1", gold="7"),
+    ]
+    monkeypatch.setitem(LOADERS, "aime2026", lambda limit=None: problems)
+
+    def generate_one(problem, prompt, extra, seed):
+        return SimpleNamespace(
+            text=r"\boxed{7}",
+            reasoning="",
+            n_new=5,
+            finish_reason="stop",
+        )
+
+    # Without baseline
+    res_no_base = run_eval(
+        "dummy-model",
+        ["aime2026"],
+        output_dir=tmp_path / "run_no_base",
+        n_samples=1,
+        generate_one=generate_one,
+    )
+    assert "baseline" not in res_no_base["benches"]["aime2026"]
+    assert "baseline_mean" not in res_no_base
+
+    # With baseline preset
+    res_with_base = run_eval(
+        "dummy-model",
+        ["aime2026"],
+        output_dir=tmp_path / "run_with_base",
+        n_samples=1,
+        baseline="deepgrove",
+        generate_one=generate_one,
+    )
+    bench_summary = res_with_base["benches"]["aime2026"]
+    assert bench_summary["baseline"] == 87.5
+    assert bench_summary["baseline_diff"] == 100.0 - 87.5
+    assert res_with_base["baseline_mean"] == 87.5
+    assert res_with_base["baseline_diff"] == 100.0 - 87.5
+    assert res_with_base["baseline"] == "deepgrove"

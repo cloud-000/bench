@@ -4,7 +4,7 @@ Quality evals against an OpenAI-compatible `/v1/chat/completions` endpoint.
 Independent of any one runtime: point `--base-url` at maple-run, vLLM, or
 another compatible server.
 
-Protocol matches DeepGrove Maple-Preview's published table:
+Standard evaluation protocol:
 
 - Sampling defaults: T=1.0, top_p=0.95, top_k=20
 - `n=4` completions per problem, mean accuracy
@@ -30,6 +30,10 @@ uv run bench eval --base-url http://127.0.0.1:8000/v1 --model maple-2bit \
 
 uv run bench eval --base-url http://127.0.0.1:8000/v1 --model maple-2bit \
   --bench doom --limit 100 --n-samples 1 --temperature 0.01
+
+# Compare against a baseline preset (e.g. deepgrove) or prior run's summary.json:
+uv run bench eval --base-url http://127.0.0.1:8000/v1 --model maple-2bit \
+  --baseline deepgrove
 ```
 
 Results resume from `--output` (`<output>/<bench>/results.jsonl` plus summaries).
