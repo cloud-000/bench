@@ -89,3 +89,30 @@ def test_doom_summary_reports_loop_rate(tmp_path, monkeypatch):
     assert summary["doom_loop_rate"] == 100.0
     assert summary["loop_free_rate"] == 0.0
     assert summary["n_correct"] == 0
+
+
+def test_lcb_bench_loads_problems(tmp_path, monkeypatch):
+    import json
+    import huggingface_hub
+    from bench.benches.livecodebench import LiveCodeBench
+
+    fake_file = tmp_path / "test6.jsonl"
+    row = {
+        "question_id": "p1",
+        "question_title": "Problem One",
+        "question_content": "Compute sum of two numbers",
+        "starter_code": "def solve(a, b):\n    pass",
+        "difficulty": "easy",
+        "public_test_cases": '[{"input": "1\\n2", "output": "3"}]',
+        "private_test_cases": "[]",
+        "metadata": json.dumps({"func_name": "solve"}),
+    }
+    fake_file.write_text(json.dumps(row) + "\n", encoding="utf-8")
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", lambda *args, **kwargs: str(fake_file))
+    problems = LiveCodeBench().load(limit=1)
+    assert len(problems) == 1
+    assert problems[0].problem_id == "p1"
+    assert "Compute sum of two numbers" in problems[0].prompt
+    assert problems[0].extra["lcb"].fn_name == "solve"
+

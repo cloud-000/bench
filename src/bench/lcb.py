@@ -62,36 +62,51 @@ def decode_lcb_tests(raw) -> list[dict]:
     return out
 
 
-def load_lcb_v6(limit: int | None = None) -> list[LcbProblem]:
-    from datasets import load_dataset
+LCB_FILES = {
+    "v1": "test.jsonl",
+    "v2": "test2.jsonl",
+    "v3": "test3.jsonl",
+    "v4": "test4.jsonl",
+    "v5": "test5.jsonl",
+    "v6": "test6.jsonl",
+}
 
-    ds = load_dataset(LCB_REPO, LCB_CONFIG, split="test")
+
+def load_lcb_v6(limit: int | None = None) -> list[LcbProblem]:
+    from huggingface_hub import hf_hub_download
+
+    filename = LCB_FILES.get(LCB_CONFIG, "test6.jsonl")
+    path = hf_hub_download(LCB_REPO, filename, repo_type="dataset")
     problems: list[LcbProblem] = []
-    for row in ds:
-        if limit is not None and len(problems) >= limit:
-            break
-        try:
-            public = decode_lcb_tests(row["public_test_cases"])
-            private = decode_lcb_tests(row["private_test_cases"])
-        except Exception as exc:
-            raise RuntimeError(
-                f"failed to decode tests for {row.get('question_id')}: {exc}"
-            ) from exc
-        meta = row.get("metadata") or "{}"
-        if isinstance(meta, str):
-            meta = json.loads(meta) if meta else {}
-        fn_name = meta.get("func_name")
-        problems.append(
-            LcbProblem(
-                question_id=str(row["question_id"]),
-                title=str(row.get("question_title") or row["question_id"]),
-                question=str(row["question_content"]),
-                starter_code=str(row.get("starter_code") or ""),
-                difficulty=str(row.get("difficulty") or ""),
-                tests=public + private,
-                fn_name=fn_name,
+    with open(path, "r", encoding="utf-8") as f:
+        for line in f:
+            if not line.strip():
+                continue
+            if limit is not None and len(problems) >= limit:
+                break
+            row = json.loads(line)
+            try:
+                public = decode_lcb_tests(row["public_test_cases"])
+                private = decode_lcb_tests(row["private_test_cases"])
+            except Exception as exc:
+                raise RuntimeError(
+                    f"failed to decode tests for {row.get('question_id')}: {exc}"
+                ) from exc
+            meta = row.get("metadata") or "{}"
+            if isinstance(meta, str):
+                meta = json.loads(meta) if meta else {}
+            fn_name = meta.get("func_name")
+            problems.append(
+                LcbProblem(
+                    question_id=str(row["question_id"]),
+                    title=str(row.get("question_title") or row["question_id"]),
+                    question=str(row["question_content"]),
+                    starter_code=str(row.get("starter_code") or ""),
+                    difficulty=str(row.get("difficulty") or ""),
+                    tests=public + private,
+                    fn_name=fn_name,
+                )
             )
-        )
     return problems
 
 
