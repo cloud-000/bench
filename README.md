@@ -12,6 +12,9 @@ Protocol matches DeepGrove Maple-Preview's published table:
 - AIME 2026 / HMMT Feb 2026: MathArena prompts and last-`\boxed` grading
 - GPQA-Diamond: OpenAI simple-evals shuffle + `Answer: LETTER`
 - LiveCodeBench v6: official 175-problem `code_generation_lite` split
+- DoomBench: LiquidAI AntiDOOM prompts and the reference repetition detector;
+  reports loop-free rate and doom-loop rate (the source is intentionally
+  prompt-only, so it has no answer-accuracy score)
 
 ```bash
 uv sync --extra dev
@@ -24,6 +27,9 @@ uv run bench eval \
 
 uv run bench eval --base-url http://127.0.0.1:8000/v1 --model maple-2bit \
   --bench aime2026 --limit 1 --n-samples 1
+
+uv run bench eval --base-url http://127.0.0.1:8000/v1 --model maple-2bit \
+  --bench doom --limit 100 --n-samples 1 --temperature 0.01
 ```
 
 Results resume from `--output` (`<output>/<bench>/results.jsonl` plus summaries).
@@ -49,10 +55,46 @@ uv run bench eval --base-url http://127.0.0.1:8000/v1 --model maple-2bit \
   --output runs/maple-2bit --concurrency 32
 ```
 
+## Benchmark extensions
+
+Each benchmark is a class implementing `bench.benches.Bench`. The runner owns
+only request scheduling, persistence, and common statistics; plugins own loading,
+prompt preparation, scoring, aliases, and optional summary fields. Built-ins
+live in `src/bench/benches/`.
+
+Third-party packages can publish a `Bench` instance or subclass through the
+`bench.benches` entry-point group:
+
+```toml
+[project.entry-points."bench.benches"]
+mybench = "my_package.benchmarks:MyBench"
+```
+
+```python
+from bench.benches import Bench, Problem, Score
+
+class MyBench(Bench):
+    name = "mybench"
+    aliases = ("mine",)
+
+    def load(self, limit=None):
+        yield Problem(self.name, "problem-1", "Question", "Answer")
+
+    def score(self, problem, response, extra):
+        prediction = response.strip()
+        return Score(prediction == problem.gold, prediction)
+```
+
+Installed entry points are discovered at startup and automatically appear in
+`--bench` help and `--bench all`.
+
+
 ## Sources
 
 - MathArena AIME 2026: https://huggingface.co/datasets/MathArena/aime_2026
 - MathArena HMMT Feb 2026: https://huggingface.co/datasets/MathArena/hmmt_feb_2026
 - GPQA Diamond CSV: https://openaipublic.blob.core.windows.net/simple-evals/gpqa_diamond.csv
 - LiveCodeBench v6: https://huggingface.co/datasets/livecodebench/code_generation_lite
+- AntiDOOM mix v1.0: https://huggingface.co/datasets/LiquidAI/antidoom-mix-v1.0
+- AntiDOOM detector: https://github.com/Liquid4All/antidoom
 

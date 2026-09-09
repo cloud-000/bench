@@ -7,6 +7,7 @@ import os
 
 from bench import __version__
 from bench.eval import (
+    ALL_BENCHES,
     DEFAULT_CONCURRENCY,
     DEFAULT_MAX_TOKENS,
     DEFAULT_N_SAMPLES,
@@ -20,14 +21,14 @@ from bench.eval import (
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="bench",
-        description="Quality evals against an OpenAI-compatible chat endpoint.",
+        description="Benchmarks against an OpenAI-compatible chat endpoint.",
     )
     parser.add_argument("--version", action="version", version=f"bench {__version__}")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     eval_p = sub.add_parser(
         "eval",
-        help="Run AIME / HMMT / GPQA / LCB against a chat completions server",
+        help="Run registered benchmarks against a chat completions server",
     )
     eval_p.add_argument(
         "--base-url",
@@ -48,7 +49,8 @@ def main(argv: list[str] | None = None) -> int:
     eval_p.add_argument(
         "--bench",
         default="all",
-        help="Comma-separated: aime2026,hmmt2026,gpqa,lcbv6 or all (default all)",
+        help=f"Comma-separated: {','.join(ALL_BENCHES)} or all "
+        "(default all)",
     )
     eval_p.add_argument(
         "--output",

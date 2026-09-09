@@ -36,7 +36,13 @@ from bench.score import (
 
 
 def test_parse_benches_all_and_aliases():
-    assert parse_benches("all") == ["aime2026", "hmmt2026", "gpqa", "lcbv6"]
+    assert parse_benches("all") == [
+        "aime2026",
+        "hmmt2026",
+        "gpqa",
+        "lcbv6",
+        "doom",
+    ]
     assert parse_benches("aime,gpqa") == ["aime2026", "gpqa"]
     assert parse_benches("lcbv6,lcb") == ["lcbv6"]
     with pytest.raises(ValueError, match="unknown"):
