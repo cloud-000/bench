@@ -34,6 +34,9 @@ uv run bench eval --base-url http://127.0.0.1:8000/v1 --model maple-2bit \
 # Compare against a baseline preset (e.g. deepgrove) or prior run's summary.json:
 uv run bench eval --base-url http://127.0.0.1:8000/v1 --model maple-2bit \
   --baseline deepgrove
+
+# Generate an interactive HTML visualization report:
+uv run bench report runs/maple-2bit --baseline deepgrove
 ```
 
 Results resume from `--output` (`<output>/<bench>/results.jsonl` plus summaries).

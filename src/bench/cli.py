@@ -119,7 +119,50 @@ def main(argv: list[str] | None = None) -> int:
         "replaced immediately",
     )
 
+    report_p = sub.add_parser(
+        "report",
+        help="Generate an interactive HTML dashboard for an evaluation run",
+    )
+    report_p.add_argument(
+        "run_dir",
+        help="Directory containing run results (e.g. runs/maple-2bit)",
+    )
+    report_p.add_argument(
+        "--output",
+        "-o",
+        default=None,
+        help="Output HTML file path (default: <run_dir>/report.html)",
+    )
+    report_p.add_argument(
+        "--baseline",
+        default=None,
+        help="Compare results against a baseline (preset name like 'deepgrove' or path to summary.json)",
+    )
+    report_p.add_argument(
+        "--open",
+        action="store_true",
+        help="Open the generated HTML report in the default web browser",
+    )
+
     args = parser.parse_args(argv)
+    if args.cmd == "report":
+        import webbrowser
+
+        from bench.report import generate_html_report
+
+        try:
+            target = generate_html_report(
+                args.run_dir,
+                output_path=args.output,
+                baseline=args.baseline,
+            )
+            print(f"Report generated: {target}")
+            if args.open:
+                webbrowser.open(target.as_uri())
+        except Exception as exc:
+            parser.error(str(exc))
+        return 0
+
     if args.cmd == "eval":
         if args.n_samples < 1:
             parser.error("--n-samples must be >= 1")
