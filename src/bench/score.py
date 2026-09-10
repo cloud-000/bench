@@ -63,6 +63,57 @@ def _brace_body(text: str, open_idx: int) -> str | None:
     return None
 
 
+def _get_balanced(
+    text: str, open_pos: int, open_ch: str = "{", close_ch: str = "}"
+) -> tuple[str | None, int]:
+    """Return balanced slice between open_ch and close_ch, plus ending index."""
+    if open_pos >= len(text) or text[open_pos] != open_ch:
+        return None, open_pos
+    depth = 0
+    for i in range(open_pos, len(text)):
+        if text[i] == open_ch:
+            depth += 1
+        elif text[i] == close_ch:
+            depth -= 1
+            if depth == 0:
+                return text[open_pos + 1 : i], i + 1
+    return None, open_pos
+
+
+def _replace_fractions(text: str) -> str:
+    """Recursively convert LaTeX fractions to ((num)/(den)) preserving nested braces."""
+    out = []
+    i = 0
+    n = len(text)
+    frac_cmds = (r"\frac", r"\dfrac", r"\tfrac")
+    while i < n:
+        matched_cmd = None
+        for cmd in frac_cmds:
+            if text.startswith(cmd, i):
+                matched_cmd = cmd
+                break
+        if matched_cmd:
+            j = i + len(matched_cmd)
+            while j < n and text[j].isspace():
+                j += 1
+            if j < n and text[j] == "{":
+                num, j2 = _get_balanced(text, j)
+                if num is not None:
+                    while j2 < n and text[j2].isspace():
+                        j2 += 1
+                    if j2 < n and text[j2] == "{":
+                        den, j3 = _get_balanced(text, j2)
+                        if den is not None:
+                            num_proc = _replace_fractions(num)
+                            den_proc = _replace_fractions(den)
+                            out.append(f"(({num_proc})/({den_proc}))")
+                            i = j3
+                            continue
+        out.append(text[i])
+        i += 1
+    return "".join(out)
+
+
 def normalize_math(s: str) -> str:
     """Strip common LaTeX wrappers so integer / fraction compares work."""
     s = s.strip()
@@ -73,11 +124,8 @@ def normalize_math(s: str) -> str:
     s = s.replace("\\ ", " ")
     s = s.replace("$", "")
     s = s.replace("{,}", "")
-    while True:
-        nxt = _FRAC.sub(r"(\1)/(\2)", s)
-        if nxt == s:
-            break
-        s = nxt
+    s = re.sub(r"\^\{\s*\\circ\s*\}|\^\\circ|\\circ|\\degree", "", s)
+    s = _replace_fractions(s)
     s = s.replace("\\cdot", "*").replace("\\times", "*")
     s = s.replace("\\div", "/")
     s = s.replace("\\%", "%")
@@ -85,6 +133,119 @@ def normalize_math(s: str) -> str:
     s = s.replace("{", "").replace("}", "")
     s = s.replace(" ", "")
     return s.strip()
+
+
+def latex_to_sympy_expr(s: str) -> str:
+    """Convert LaTeX math expression into a Python/SymPy parseable expression."""
+    if not s:
+        return ""
+    s = s.strip()
+    s = s.replace("\u200b", "")
+    s = s.replace("$", "")
+    s = s.replace(r"\left", "").replace(r"\right", "")
+    s = s.replace(r"\,", "").replace(r"\!", "").replace(r"\;", "").replace(r"\ ", " ")
+    s = s.replace("{,}", "")
+    s = re.sub(r"\^\{\s*\\circ\s*\}|\^\\circ|\\circ|\\degree", "", s)
+
+    text_macros = (r"\text", r"\mathrm", r"\mathbf", r"\mathit", r"\mbox")
+    for m in text_macros:
+        while m in s:
+            idx = s.find(m)
+            p = idx + len(m)
+            while p < len(s) and s[p].isspace():
+                p += 1
+            if p < len(s) and s[p] == "{":
+                inner, end = _get_balanced(s, p)
+                if inner is not None:
+                    s = s[:idx] + " " + inner + " " + s[end:]
+                else:
+                    break
+            else:
+                s = s[:idx] + s[p:]
+
+    s = _replace_fractions(s)
+
+    def replace_sqrts(text: str) -> str:
+        out = []
+        i = 0
+        n = len(text)
+        while i < n:
+            if text.startswith(r"\sqrt", i):
+                j = i + len(r"\sqrt")
+                while j < n and text[j].isspace():
+                    j += 1
+                root = None
+                if j < n and text[j] == "[":
+                    root, j = _get_balanced(text, j, "[", "]")
+                    while j < n and text[j].isspace():
+                        j += 1
+                if j < n and text[j] == "{":
+                    radicand, j = _get_balanced(text, j)
+                    if radicand is not None:
+                        rad_proc = replace_sqrts(radicand)
+                        if root is not None:
+                            root_proc = replace_sqrts(root)
+                            out.append(f"(({rad_proc})**(1/({root_proc})))")
+                        else:
+                            out.append(f"sqrt({rad_proc})")
+                        i = j
+                        continue
+                elif j < n and (text[j].isdigit() or text[j].isalpha()):
+                    out.append(f"sqrt({text[j]})")
+                    i = j + 1
+                    continue
+            out.append(text[i])
+            i += 1
+        return "".join(out)
+
+    s = replace_sqrts(s)
+
+    s = s.replace(r"\pi", " pi ")
+    s = s.replace(r"\infty", " oo ")
+    s = s.replace(r"\cdot", " * ").replace(r"\times", " * ")
+    s = s.replace(r"\div", " / ")
+    s = s.replace(r"\%", " / 100 ")
+
+    math_fns = (
+        "sin",
+        "cos",
+        "tan",
+        "csc",
+        "sec",
+        "cot",
+        "arcsin",
+        "arccos",
+        "arctan",
+        "log",
+        "ln",
+        "exp",
+    )
+    for fn in math_fns:
+        s = re.sub(r"\\" + fn + r"(?![a-zA-Z])", f" {fn} ", s)
+
+    s = re.sub(r"\\[a-zA-Z]+", "", s)
+    s = s.replace("{", "(").replace("}", ")")
+    return s.strip()
+
+
+def _sympy_equiv(e1, e2) -> bool:
+    if e1 == e2:
+        return True
+    if isinstance(e1, (tuple, list)) and isinstance(e2, (tuple, list)):
+        if len(e1) == len(e2):
+            return all(_sympy_equiv(a, b) for a, b in zip(e1, e2))
+        return False
+    import sympy
+
+    try:
+        diff = sympy.simplify(e1 - e2)
+        if diff == 0 or getattr(diff, "is_zero", False):
+            return True
+        if hasattr(diff, "equals") and diff.equals(0):
+            return True
+    except Exception:
+        pass
+    return False
 
 
 def extract_aime_answer(text: str) -> str | None:
@@ -123,19 +284,37 @@ def math_correct(pred: str | None, gold) -> bool:
     if pred is None:
         return False
     gold_s = str(gold).strip()
-    pn, gn = normalize_math(pred), normalize_math(gold_s)
+    pred_s = str(pred).strip()
+    if pred_s == gold_s:
+        return True
+    pn, gn = normalize_math(pred_s), normalize_math(gold_s)
     if pn == gn:
         return True
-    pf, gf = _as_fraction(pred), _as_fraction(gold_s)
+    pf, gf = _as_fraction(pred_s), _as_fraction(gold_s)
     if pf is not None and gf is not None and pf == gf:
         return True
     try:
-        import sympy
+        from sympy.parsing.sympy_parser import (
+            convert_xor,
+            implicit_multiplication_application,
+            parse_expr,
+            standard_transformations,
+        )
 
-        diff = sympy.simplify(sympy.sympify(pn) - sympy.sympify(gn))
-        return diff == 0
+        transformations = standard_transformations + (
+            implicit_multiplication_application,
+            convert_xor,
+        )
+        pe = latex_to_sympy_expr(pred_s)
+        ge = latex_to_sympy_expr(gold_s)
+        if pe and ge:
+            p_sym = parse_expr(pe, transformations=transformations)
+            g_sym = parse_expr(ge, transformations=transformations)
+            if _sympy_equiv(p_sym, g_sym):
+                return True
     except Exception:
-        return False
+        pass
+    return False
 
 
 def extract_gpqa_letter(text: str) -> str | None:
