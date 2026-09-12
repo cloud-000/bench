@@ -12,6 +12,7 @@ Standard evaluation protocol:
 - AIME 2026 / HMMT Feb 2026: MathArena prompts and last-`\boxed` grading
 - GPQA-Diamond: OpenAI simple-evals shuffle + `Answer: LETTER`
 - LiveCodeBench v6: official 175-problem `code_generation_lite` split
+- MBPP: 427-problem sanitized split (or `mbpp-full` for all 974 problems) from Muennighoff/mbpp
 - DoomBench: LiquidAI AntiDOOM prompts and the reference repetition detector;
   reports loop-free rate and doom-loop rate (the source is intentionally
   prompt-only, so it has no answer-accuracy score)
@@ -102,6 +103,7 @@ Installed entry points are discovered at startup and automatically appear in
 - MathArena HMMT Feb 2026: https://huggingface.co/datasets/MathArena/hmmt_feb_2026
 - GPQA Diamond CSV: https://openaipublic.blob.core.windows.net/simple-evals/gpqa_diamond.csv
 - LiveCodeBench v6: https://huggingface.co/datasets/livecodebench/code_generation_lite
+- MBPP: https://huggingface.co/datasets/Muennighoff/mbpp
 - AntiDOOM mix v1.0: https://huggingface.co/datasets/LiquidAI/antidoom-mix-v1.0
 - AntiDOOM detector: https://github.com/Liquid4All/antidoom
 

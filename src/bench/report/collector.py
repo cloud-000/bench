@@ -117,6 +117,8 @@ BENCHMARK_DISPLAY_NAMES = {
     "gpqa": "GPQA Diamond",
     "lcbv6": "LiveCodeBench v6",
     "doom": "DoomBench",
+    "mbpp": "MBPP",
+    "mbpp-full": "MBPP (Full)",
 }
 
 

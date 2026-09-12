@@ -9,6 +9,7 @@ from bench.benches.doom import DoomBench
 from bench.benches.gpqa import GPQABench
 from bench.benches.livecodebench import LiveCodeBench
 from bench.benches.math import AIMEBench, HMMTBench
+from bench.benches.mbpp import MBPPBench, MBPPFullBench
 
 
 class BenchRegistry:
@@ -47,7 +48,15 @@ class BenchRegistry:
 
 
 registry = BenchRegistry()
-for _bench in (AIMEBench, HMMTBench, GPQABench, LiveCodeBench, DoomBench):
+for _bench in (
+    AIMEBench,
+    HMMTBench,
+    GPQABench,
+    LiveCodeBench,
+    DoomBench,
+    MBPPBench,
+    MBPPFullBench,
+):
     registry.register(_bench)
 registry.discover()
 
@@ -63,6 +72,8 @@ def bench_names() -> tuple[str, ...]:
 __all__ = [
     "Bench",
     "BenchRegistry",
+    "MBPPBench",
+    "MBPPFullBench",
     "PreparedSample",
     "Problem",
     "Score",

@@ -116,3 +116,95 @@ def test_lcb_bench_loads_problems(tmp_path, monkeypatch):
     assert "Compute sum of two numbers" in problems[0].prompt
     assert problems[0].extra["lcb"].fn_name == "solve"
 
+
+def test_mbpp_bench_loads_sanitized_and_full(tmp_path, monkeypatch):
+    import json
+    import huggingface_hub
+    from bench.benches.mbpp import MBPPBench, MBPPFullBench
+
+    sanitized_file = tmp_path / "sanitized-mbpp.json"
+    sanitized_rows = [
+        {
+            "task_id": 2,
+            "prompt": "Write a function to find similar elements.",
+            "code": "def similar_elements(a, b):\n    return tuple(set(a) & set(b))",
+            "test_imports": [],
+            "test_list": ["assert similar_elements((1, 2), (2, 3)) == (2,)"],
+        }
+    ]
+    sanitized_file.write_text(json.dumps(sanitized_rows), encoding="utf-8")
+
+    full_file = tmp_path / "mbpp.jsonl"
+    full_row = {
+        "task_id": 10,
+        "text": "Write a function to add two numbers.",
+        "code": "def add(a, b):\n    return a + b",
+        "test_setup_code": "import math",
+        "test_list": ["assert add(1, 2) == 3"],
+    }
+    full_file.write_text(json.dumps(full_row) + "\n", encoding="utf-8")
+
+    def fake_download(repo, filename, repo_type="dataset"):
+        if "sanitized" in filename:
+            return str(sanitized_file)
+        return str(full_file)
+
+    monkeypatch.setattr(huggingface_hub, "hf_hub_download", fake_download)
+
+    bench = MBPPBench()
+    assert bench.name == "mbpp"
+    assert "mbpp-sanitized" in bench.aliases
+    problems = bench.load(limit=1)
+    assert len(problems) == 1
+    assert problems[0].problem_id == "2"
+    assert "similar elements" in problems[0].prompt
+    assert "assert similar_elements" in problems[0].prompt
+    assert problems[0].gold == sanitized_rows[0]["code"]
+
+    full_bench = MBPPFullBench()
+    assert full_bench.name == "mbpp-full"
+    assert "mbpp_full" in full_bench.aliases
+    full_problems = full_bench.load(limit=1)
+    assert len(full_problems) == 1
+    assert full_problems[0].problem_id == "10"
+    assert "add two numbers" in full_problems[0].prompt
+    assert full_problems[0].extra["mbpp"].test_imports == ["import math"]
+
+
+def test_mbpp_grade_code():
+    from bench.benches.mbpp import MBPPBench
+    from bench.mbpp import MBPPProblem, grade_mbpp_code
+
+    problem = MBPPProblem(
+        task_id=1,
+        prompt="Add numbers",
+        code="def add(a, b): return a + b",
+        test_list=["assert add(2, 3) == 5", "assert add(-1, 1) == 0"],
+        test_imports=[],
+    )
+
+    correct_resp = "Here is the code:\n```python\ndef add(a, b):\n    return a + b\n```"
+    wrong_resp = "```python\ndef add(a, b):\n    return a - b\n```"
+    syntax_err = "```python\ndef add(a, b)\n    return a + b\n```"
+    timeout_code = "```python\ndef add(a, b):\n    while True: pass\n```"
+
+    assert grade_mbpp_code(correct_resp, problem) is True
+    assert grade_mbpp_code(wrong_resp, problem) is False
+    assert grade_mbpp_code(syntax_err, problem) is False
+    assert grade_mbpp_code("", problem) is False
+    assert grade_mbpp_code(timeout_code, problem, timeout=1) is False
+
+    # Score method on MBPPBench
+    bench = MBPPBench()
+    from bench.benches.base import Problem
+
+    p = Problem(bench="mbpp", problem_id="1", prompt="add", extra={"mbpp": problem})
+    score_ok = bench.score(p, correct_resp, {})
+    assert score_ok.correct is True
+    assert score_ok.prediction == "pass"
+
+    score_fail = bench.score(p, wrong_resp, {})
+    assert score_fail.correct is False
+    assert score_fail.prediction == "fail"
+
+

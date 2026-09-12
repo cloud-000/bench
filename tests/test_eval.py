@@ -43,9 +43,13 @@ def test_parse_benches_all_and_aliases():
         "gpqa",
         "lcbv6",
         "doom",
+        "mbpp",
+        "mbpp-full",
     ]
     assert parse_benches("aime,gpqa") == ["aime2026", "gpqa"]
     assert parse_benches("lcbv6,lcb") == ["lcbv6"]
+    assert parse_benches("mbpp,mbpp-sanitized") == ["mbpp"]
+    assert parse_benches("mbpp-full,mbpp_full") == ["mbpp-full"]
     with pytest.raises(ValueError, match="unknown"):
         parse_benches("mmlu")
 
@@ -221,6 +225,21 @@ def test_run_eval_resume(tmp_path: Path, monkeypatch):
         max_tokens=32,
     )
     assert calls["n"] == 2
+
+
+def test_summary_surfaces_length_truncation():
+    from bench.eval import _summarize
+
+    summary = _summarize(
+        [
+            {"problem_id": "1", "correct": True, "finish_reason": "stop"},
+            {"problem_id": "2", "correct": False, "finish_reason": "length"},
+        ]
+    )
+    assert summary["finish_reasons"] == {"stop": 1, "length": 1}
+    assert summary["n_length_truncated"] == 1
+    assert summary["length_truncation_rate"] == 50.0
+    assert summary["completed_accuracy"] == 100.0
 
 
 def test_run_eval_via_openai_http(tmp_path: Path, monkeypatch):
@@ -645,3 +664,44 @@ def test_run_eval_with_and_without_baseline(tmp_path: Path, monkeypatch):
     assert res_with_base["baseline_mean"] == 87.5
     assert res_with_base["baseline_diff"] == 100.0 - 87.5
     assert res_with_base["baseline"] == "deepgrove"
+
+
+def test_run_eval_mbpp(tmp_path: Path, monkeypatch):
+    from bench.mbpp import MBPPProblem
+
+    mbpp_prob = MBPPProblem(
+        task_id=42,
+        prompt="Write a function to square numbers.",
+        code="def square(x): return x * x",
+        test_list=["assert square(3) == 9", "assert square(0) == 0"],
+        test_imports=[],
+    )
+    problems = [
+        Problem(
+            bench="mbpp",
+            problem_id="42",
+            prompt="square numbers",
+            gold=mbpp_prob.code,
+            extra={"mbpp": mbpp_prob},
+        )
+    ]
+    monkeypatch.setitem(LOADERS, "mbpp", lambda limit=None: problems)
+
+    def generate_one(problem, prompt, extra, seed):
+        return SimpleNamespace(
+            text="```python\ndef square(x):\n    return x * x\n```",
+            reasoning="",
+            n_new=15,
+            finish_reason="stop",
+        )
+
+    res = run_eval(
+        "dummy-model",
+        ["mbpp"],
+        output_dir=tmp_path / "mbpp_run",
+        n_samples=2,
+        generate_one=generate_one,
+    )
+    summary = res["benches"]["mbpp"]
+    assert summary["accuracy"] == 100.0
+    assert summary["n_correct"] == 2

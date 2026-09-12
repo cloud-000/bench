@@ -144,12 +144,26 @@ def _summarize(records: list[dict]) -> dict:
     correct = sum(1 for record in records if record.get("correct"))
     accuracy = 100.0 * correct / count if count else 0.0
     problem_ids = {str(record["problem_id"]) for record in records}
+    finish_reasons: dict[str, int] = {}
+    for record in records:
+        reason = str(record.get("finish_reason") or "unknown")
+        finish_reasons[reason] = finish_reasons.get(reason, 0) + 1
+    completed = [record for record in records if record.get("finish_reason") != "length"]
+    completed_correct = sum(1 for record in completed if record.get("correct"))
     return {
         "n_samples": count,
         "n_problems": len(problem_ids),
         "n_correct": correct,
         "accuracy": accuracy,
         "pass1": accuracy,
+        "finish_reasons": finish_reasons,
+        "n_length_truncated": finish_reasons.get("length", 0),
+        "length_truncation_rate": (
+            100.0 * finish_reasons.get("length", 0) / count if count else 0.0
+        ),
+        "completed_accuracy": (
+            100.0 * completed_correct / len(completed) if completed else 0.0
+        ),
     }
 
 
@@ -388,6 +402,13 @@ def run_eval(
             f"({summary['n_correct']}/{summary['n_samples']}){baseline_text}",
             flush=True,
         )
+        if summary["n_length_truncated"]:
+            print(
+                f"  WARNING: {summary['n_length_truncated']}/"
+                f"{summary['n_samples']} samples ended at the length limit; "
+                f"completed-only accuracy was {summary['completed_accuracy']:.1f}%",
+                flush=True,
+            )
 
     scores = [summary["accuracy"] for summary in summaries.values()]
     overall = {
