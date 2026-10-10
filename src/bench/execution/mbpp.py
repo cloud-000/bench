@@ -183,7 +183,7 @@ def grade_mbpp_code(
                 [
                     sys.executable,
                     "-m",
-                    "bench.mbpp",
+                    "bench.execution.mbpp",
                     str(payload_path),
                 ],
                 cwd=td,
@@ -207,7 +207,7 @@ def grade_mbpp_code(
 def main(argv: list[str] | None = None) -> int:
     args = argv if argv is not None else sys.argv[1:]
     if not args:
-        print("usage: python -m bench.mbpp PAYLOAD.json", file=sys.stderr)
+        print("usage: python -m bench.execution.mbpp PAYLOAD.json", file=sys.stderr)
         return 2
     payload = json.loads(Path(args[0]).read_text(encoding="utf-8"))
     passed = False

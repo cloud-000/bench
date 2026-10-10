@@ -173,7 +173,7 @@ def test_mbpp_bench_loads_sanitized_and_full(tmp_path, monkeypatch):
 
 def test_mbpp_grade_code():
     from bench.benches.mbpp import MBPPBench
-    from bench.mbpp import MBPPProblem, grade_mbpp_code
+    from bench.execution.mbpp import MBPPProblem, grade_mbpp_code
 
     problem = MBPPProblem(
         task_id=1,

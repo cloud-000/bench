@@ -162,7 +162,7 @@ def grade_lcb_code(code: str, problem: LcbProblem, timeout: int = LCB_TIMEOUT) -
                 [
                     sys.executable,
                     "-m",
-                    "bench.lcb",
+                    "bench.execution.lcb",
                     str(payload_path),
                 ],
                 cwd=td,
@@ -325,7 +325,7 @@ def _grade_stdio(code: str, tests: list[dict], timeout: int) -> bool:
 def main(argv: list[str] | None = None) -> int:
     args = argv if argv is not None else sys.argv[1:]
     if not args:
-        print("usage: python -m bench.lcb PAYLOAD.json", file=sys.stderr)
+        print("usage: python -m bench.execution.lcb PAYLOAD.json", file=sys.stderr)
         return 2
     payload = json.loads(Path(args[0]).read_text(encoding="utf-8"))
     passed = False

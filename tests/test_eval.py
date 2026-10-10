@@ -24,7 +24,7 @@ from bench.eval import (
     parse_benches,
     run_eval,
 )
-from bench.lcb import grade_payload
+from bench.execution.lcb import grade_payload
 from bench.score import (
     aime_correct,
     extract_aime_answer,
@@ -667,7 +667,7 @@ def test_run_eval_with_and_without_baseline(tmp_path: Path, monkeypatch):
 
 
 def test_run_eval_mbpp(tmp_path: Path, monkeypatch):
-    from bench.mbpp import MBPPProblem
+    from bench.execution.mbpp import MBPPProblem
 
     mbpp_prob = MBPPProblem(
         task_id=42,

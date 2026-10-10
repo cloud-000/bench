@@ -15,7 +15,7 @@ class MBPPBench(Bench):
         self.split = split
 
     def load(self, limit: int | None = None) -> list[Problem]:
-        from bench.mbpp import MBPP_SYSTEM, load_mbpp, mbpp_user_prompt
+        from bench.execution.mbpp import MBPP_SYSTEM, load_mbpp, mbpp_user_prompt
 
         return [
             Problem(
@@ -30,7 +30,7 @@ class MBPPBench(Bench):
         ]
 
     def score(self, problem: Problem, response: str, extra: dict[str, Any]) -> Score:
-        from bench.mbpp import grade_mbpp_code
+        from bench.execution.mbpp import grade_mbpp_code
 
         mbpp_problem = problem.extra.get("mbpp")
         ok = grade_mbpp_code(response, mbpp_problem)
