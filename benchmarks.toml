@@ -1,0 +1,8 @@
+# External benchmark configuration for `bench`
+
+[benches.ifbench]
+path = "../evals/IFBench"
+adapter = "ifbench"
+max_concurrency = 16
+timeout = 1800
+aliases = ["if_bench", "if-bench"]

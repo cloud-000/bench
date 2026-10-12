@@ -15,7 +15,13 @@ from collections.abc import Callable, Iterable
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
-from bench.benches import Problem, bench_names, get_bench
+from bench.benches import (
+    HarnessEvalContext,
+    Problem,
+    SubprocessHarnessBench,
+    bench_names,
+    get_bench,
+)
 from bench.client import ChatClient
 
 DEFAULT_N_SAMPLES = 4
@@ -78,13 +84,39 @@ def load_baseline(target: str | Path | dict | None) -> dict[str, float] | None:
 
 # Compatibility hook for existing callers that replace loaders in tests. The
 # entries are generated from the registry and contain no benchmark logic.
-LOADERS = {name: get_bench(name).load for name in ALL_BENCHES}
+class _DynamicLoaders(dict):
+    def __getitem__(self, key: str):
+        if super().__contains__(key):
+            return super().__getitem__(key)
+        return get_bench(key).load
+
+    def __contains__(self, key: object) -> bool:
+        if super().__contains__(key):
+            return True
+        if isinstance(key, str):
+            try:
+                get_bench(key)
+                return True
+            except KeyError:
+                return False
+        return False
+
+    def get(self, key: str, default=None):
+        if super().__contains__(key):
+            return super().__getitem__(key)
+        try:
+            return get_bench(key).load
+        except KeyError:
+            return default
+
+LOADERS = _DynamicLoaders({name: get_bench(name).load for name in ALL_BENCHES})
 
 
 def parse_benches(spec: str) -> list[str]:
     spec = spec.strip().lower()
+    all_names = bench_names()
     if spec in {"all", "*"}:
-        return list(ALL_BENCHES)
+        return list(all_names)
     selected: list[str] = []
     for part in spec.split(","):
         name = part.strip().lower()
@@ -93,7 +125,7 @@ def parse_benches(spec: str) -> list[str]:
         try:
             resolved = get_bench(name).name
         except KeyError:
-            known = ", ".join(ALL_BENCHES)
+            known = ", ".join(all_names)
             raise ValueError(f"unknown bench {part!r}; choose from {known} or all")
         if resolved not in selected:
             selected.append(resolved)
@@ -276,7 +308,46 @@ def run_eval(
     for name in names:
         benchmark = get_bench(name)
         canonical_name = benchmark.name
-        problems = list(LOADERS[canonical_name](limit=limit))
+        bench_dir = output_root / canonical_name
+
+        if isinstance(benchmark, SubprocessHarnessBench):
+            context = HarnessEvalContext(
+                model=model,
+                base_url=client.base_url if client is not None else base_url,
+                api_key=api_key,
+                n_samples=n_samples,
+                max_tokens=max_tokens,
+                temperature=temperature,
+                top_p=top_p,
+                top_k=top_k,
+                seed=seed,
+                limit=limit,
+                timeout=timeout,
+                concurrency=workers,
+            )
+            summary = benchmark.run(context, bench_dir)
+            if baseline_scores is not None and canonical_name in baseline_scores:
+                base_score = baseline_scores[canonical_name]
+                summary["baseline"] = base_score
+                summary["baseline_diff"] = summary["accuracy"] - base_score
+                baseline_text = (
+                    f"  (baseline {base_score:.1f}%, diff {summary['baseline_diff']:+.1f}%)"
+                )
+            else:
+                baseline_text = ""
+            (bench_dir / "summary.json").write_text(
+                json.dumps(summary, indent=2) + chr(10), encoding="utf-8"
+            )
+            summaries[canonical_name] = summary
+            print(
+                f"{canonical_name}: {summary['accuracy']:.1f}% "
+                f"({summary.get('n_correct', 0)}/{summary.get('n_samples', 0)}){baseline_text}",
+                flush=True,
+            )
+            continue
+
+        loader_fn = LOADERS.get(canonical_name, benchmark.load)
+        problems = list(loader_fn(limit=limit))
         bench_dir = output_root / canonical_name
         jsonl = bench_dir / "results.jsonl"
         completed = _done_keys(jsonl)

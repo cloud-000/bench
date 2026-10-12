@@ -1,0 +1,22 @@
+# Example declarative external benchmark manifest for `bench`
+# You can define custom subprocess-driven harnesses (e.g. tau2-bench, IFBench, terminal-bench)
+#
+# [benches.<name>]
+# path = "relative/or/absolute/path/to/repo"
+# command = "cli-command or tool invocation"
+# max_concurrency = 2  # Cap concurrency to prevent resource exhaustion (e.g. Docker containers)
+# timeout = 600        # Per-run timeout in seconds
+# aliases = ["short-name"]
+# extra_args = ["--custom-flag", "val"]
+# use_uv = true        # Defaults to true (runs via `uv --directory <path> run <command>`)
+
+# [benches.tau2]
+# path = "../tau2-bench"
+# command = "tau2 eval"
+# max_concurrency = 4
+# timeout = 600
+
+# [benches.ifbench]
+# path = "../IFBench"
+# command = "python -m ifbench.eval"
+# max_concurrency = 8

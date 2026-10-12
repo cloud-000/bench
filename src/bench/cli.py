@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import os
+from pathlib import Path
 
 from bench import __version__
+from bench.benches import bench_names
+from bench.config import load_bench_config, register_bench_path
 from bench.eval import (
-    ALL_BENCHES,
     DEFAULT_CONCURRENCY,
     DEFAULT_MAX_TOKENS,
     DEFAULT_N_SAMPLES,
@@ -49,7 +51,19 @@ def main(argv: list[str] | None = None) -> int:
     eval_p.add_argument(
         "--bench",
         default="all",
-        help=f"Comma-separated: {','.join(ALL_BENCHES)} or all (default all)",
+        help=f"Comma-separated benchmark names or all (default all; known: {','.join(bench_names())})",
+    )
+    eval_p.add_argument(
+        "--config",
+        default=None,
+        help="Path to benchmarks.toml manifest declaring external benchmarks",
+    )
+    eval_p.add_argument(
+        "--bench-path",
+        default=None,
+        action="append",
+        dest="bench_paths",
+        help="Path to an external benchmark repository/harness directory (can specify multiple)",
     )
     eval_p.add_argument(
         "--baseline",
@@ -180,12 +194,34 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--timeout must be > 0")
         if args.concurrency < 1:
             parser.error("--concurrency must be >= 1")
+
+        # Load configuration if provided or if default benchmarks.toml exists
+        if args.config:
+            try:
+                load_bench_config(args.config)
+            except Exception as exc:
+                parser.error(f"failed to load config {args.config!r}: {exc}")
+        elif Path("benchmarks.toml").is_file():
+            try:
+                load_bench_config("benchmarks.toml")
+            except Exception as exc:
+                parser.error(f"failed to load benchmarks.toml: {exc}")
+
+        # Register any --bench-path directories
+        if args.bench_paths:
+            for bpath in args.bench_paths:
+                try:
+                    register_bench_path(bpath)
+                except Exception as exc:
+                    parser.error(f"failed to register bench path {bpath!r}: {exc}")
+
         from bench.eval import parse_benches, run_eval
 
         try:
             benches = parse_benches(args.bench)
         except ValueError as exc:
             parser.error(str(exc))
+
         run_eval(
             args.model,
             benches,

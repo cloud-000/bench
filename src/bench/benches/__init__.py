@@ -10,6 +10,7 @@ from bench.benches.gpqa import GPQABench
 from bench.benches.livecodebench import LiveCodeBench
 from bench.benches.math import AIMEBench, HMMTBench
 from bench.benches.mbpp import MBPPBench, MBPPFullBench
+from bench.benches.subprocess import HarnessEvalContext, SubprocessHarnessBench
 
 
 class BenchRegistry:
@@ -72,11 +73,13 @@ def bench_names() -> tuple[str, ...]:
 __all__ = [
     "Bench",
     "BenchRegistry",
+    "HarnessEvalContext",
     "MBPPBench",
     "MBPPFullBench",
     "PreparedSample",
     "Problem",
     "Score",
+    "SubprocessHarnessBench",
     "bench_names",
     "get_bench",
     "registry",
